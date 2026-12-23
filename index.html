@@ -1099,7 +1099,7 @@
         <div class="mouth"></div>
         <div class="shell">
           <div class="panel">
-            <div class="name"><b id="machine">하루 삭제기</b>희수 전용 <small>v1.1.1</small></div>
+            <div class="name"><b id="machine">하루 삭제기</b>희수 전용 <small>v1.1.2</small></div>
             <div class="pax" id="pax" aria-hidden="true"></div>
             <div class="clock"><small id="clockName"></small><span id="clock">24:00:00</span></div>
           </div>
@@ -1115,7 +1115,7 @@
         <button class="until" id="until" type="button" aria-haspopup="dialog"></button>
         <button class="go" id="go" type="button">까지 <span>한 번에 </span>삭제</button>
       </div>
-      <button class="undo" id="undo" type="button" hidden></button>
+      <button class="undo" id="undo" type="button" aria-label="오늘로 되돌리기" hidden></button>
     </div>
   </main>
 
@@ -1263,7 +1263,7 @@
       const id = d => iso(d) + (special(d) ? '!' : '');   // 특별한 날은 되묻고 지운 것만 인정
       const gone = new Set();                             // 하나씩 지운 날과 한 번에 지운 때('until'), 지운 순서대로
       let goal = null;                                    // 오늘부터 이 날까지 전부 지움
-      const more = {};                                    // 만나는 날을 몇 번 늘렸는지
+      let more = {};                                      // 만나는 날을 몇 번 늘렸는지
       let all = false;                                    // 그 사이의 특별한 날까지 지웠는지
 
       // 한 번에 지울 때 이 날도 지워지는지. 오늘과 고른 날은 특별한 날이면 늘 남음
@@ -1285,9 +1285,9 @@
           if (dead(d)) total++;
         }
         const byHand = k => { const d = parse(k.slice(0, 10)); return iso(d) >= iso(base) && k === id(d) && !swept(d); };
+        // 가장 나중에 지운 것. 없으면 되돌릴 것도 없음
         const latest = [...gone].reverse().find(k => k === 'until' ? sweptDays : byHand(k));
-        const back = latest && latest !== 'until' ? parse(latest.slice(0, 10)) : sweptDays ? 'all' : null; // 되돌릴 대상: 가장 나중에 지운 것
-        return { base, today, shown, next, cut, sweptDays, total, back, dead, alive };
+        return { base, today, shown, next, cut, sweptDays, total, latest, dead, alive };
       }
 
       /* ---------- 그리기 ---------- */
@@ -1369,7 +1369,7 @@
       const sweptText = () => `${!all && kept(goal) ? `${kept(goal)}만 남기고` : `${md(parse(goal))}${special(parse(goal)) ? ' 전' : ''}까지`} ${cur.total}일 없앴어`;
 
       function sayIdle() {
-        const { base, today, shown, next, cut, back, dead } = cur, n = name(shown), sp = special(shown);
+        const { base, today, shown, next, cut, latest, dead } = cur, n = name(shown), sp = special(shown);
         const night = isLate() ? ' 잘 자' : '';
         if (today) {
           const again = !dead(add(base, 1)) && special(add(base, 1));
@@ -1381,7 +1381,7 @@
           const then = special(next), off = holiday(shown) || (shown.getDay() % 6 === 0 ? n : '');
           return say(`오늘은 ${n}이야`, then ? `오늘만 없애면 ${then.title}이야` : off ? `${off}인데 진짜 없앨 거야?` : '버튼을 꾹 누르고 있으면 없어져');
         }
-        const lost = back === 'all' ? sweptText()
+        const lost = latest === 'until' ? sweptText()
           : (cut.length > 6 ? `${md(cut[0])}부터 ${md(cut.at(-1))}까지`
             : cut.length > 2 ? `${name(cut[0])}부터 ${name(cut.at(-1))}까지` : `${cut.map(name).join('이랑 ')}은`) + ' 없어졌어';
         if (sp) return say(`내일은 ${sp.title}!!`, `${lost}.${night}`);
@@ -1418,15 +1418,12 @@
       }
 
       function drawAfter() {
-        const { base, back, sweptDays } = cur, min = iso(add(base, 1));
+        const { base, latest, sweptDays } = cur, min = iso(add(base, 1));
         if (!pick || pick < min) setPick(TARGET >= min ? TARGET : iso(add(base, 7)));
         $('range').hidden = !!sweptDays;
-        undo.hidden = !back;
-        app.classList.toggle('has-undo', !!back);
-        if (!back) return;
-        const label = back === 'all' ? `${md(parse(goal))}까지 삭제 되돌리기` : `${name(back)} 되돌리기`;
-        setText(undo, sweptDays ? label : '되돌리기');
-        undo.setAttribute('aria-label', label);
+        undo.hidden = !latest;
+        app.classList.toggle('has-undo', !!latest);
+        setText(undo, sweptDays ? '오늘로 되돌리기' : '되돌리기'); // 날짜 버튼과 나란히 있을 때는 짧게
       }
       function setPick(v) {
         pick = v;
@@ -1790,15 +1787,15 @@
       $('wipeAll').addEventListener('click', () => { both.close(); sweep(true); });
       $('keepSome').addEventListener('click', () => { both.close(); sweep(false); });
 
-      undo.addEventListener('click', () => {
-        if (busy || running || p || !cur.back) return;
-        const bulk = cur.back === 'all', was = iso(cur.shown);
-        if (bulk) goal = null;
-        gone.delete(bulk ? 'until' : id(cur.back));
-        const pile = [...$('shreds').querySelectorAll('[data-pile]')].slice(bulk ? 0 : -STRIPS);
-        for (const el of pile) el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: 'forwards' }).onfinish = () => el.remove();
+      undo.addEventListener('click', () => { // 몇 번을 지웠든 한 번에 오늘, 지금 시각으로
+        if (busy || running || p || !cur.latest) return;
+        const was = iso(cur.shown);
+        gone.clear();
+        goal = null;
+        more = {};
+        for (const el of app.querySelectorAll('[data-pile], .heart-bit')) el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: 'forwards' }).onfinish = () => el.remove();
         render(true);
-        if (undo.hidden) hold.focus({ preventScroll: true });
+        hold.focus({ preventScroll: true });
         if (!calm.matches && !cur.today && was !== iso(cur.shown)) topEl.animate([{ transform: 'translateY(100%)' }, { transform: 'none' }], { duration: 480, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
       });
 
