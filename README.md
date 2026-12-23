@@ -39,7 +39,7 @@ const SPECIAL = {
 const TARGET = '2027-03-01';           // 날짜 선택 기본값
 ```
 
-다른 날의 화면은 주소 뒤에 시각을 붙여서 미리 볼 수 있습니다. 이때의 기록은 실제 기록과 따로 저장됩니다.
+다른 날의 화면은 주소 뒤에 시각을 붙여서 미리 볼 수 있습니다.
 
 ```
 https://youdongjun.github.io/DayDeleter/?now=2026-12-24T21:00
@@ -48,6 +48,6 @@ https://youdongjun.github.io/DayDeleter/?now=2026-12-24T21:00
 ## 참고
 
 - `index.html` 파일 하나로 동작합니다. 설치나 빌드가 필요 없고, 브라우저로 바로 열면 됩니다.
-- 지운 기록은 사용한 기기의 브라우저에만 저장됩니다. 다른 기기와 공유되지 않습니다.
+- 열 때마다 오늘부터 새로 시작합니다. 지운 기록은 저장하지 않아서 새로고침하면 처음으로 돌아갑니다.
 - 공휴일, 대체공휴일, 음력 날짜는 자동으로 계산합니다.
 - 숫자와 제목 글꼴은 [Hahmlet](https://fonts.google.com/specimen/Hahmlet)(SIL Open Font License 1.1)입니다.

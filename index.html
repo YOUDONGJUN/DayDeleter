@@ -835,17 +835,12 @@
       const isLate = () => { const h = now().getHours(); return h >= 20 || h < 5; };
 
       /* ---------- 기록 ---------- */
-      const KEY = isNaN(fake) ? 'day-deleter' : 'day-deleter-test';
-      const load = (k, fallback) => { try { return JSON.parse(localStorage.getItem(k)) ?? fallback; } catch { return fallback; } };
-      const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { } };
+      // 저장하지 않음. 열 때마다 오늘부터 새로 시작
 
       const id = d => iso(d) + (special(d) ? '!' : '');   // 특별한 날은 되묻고 지운 것만 인정
-      let gone = new Set();                               // 하나씩 지운 날과 한 번에 지운 때('until'), 지운 순서대로
-      try { gone = new Set(load(KEY, [])); } catch { }
-      let goal = load(`${KEY}-until`, null);              // 오늘부터 이 날까지 전부 지움
-      if (!/^\d{4}-\d\d-\d\d$/.test(goal)) goal = null;
-      const more = Object(load(`${KEY}-more`, {}));       // 만나는 날을 몇 번 늘렸는지
-      const save = () => { store(KEY, [...gone]); store(`${KEY}-until`, goal); store(`${KEY}-more`, more); };
+      const gone = new Set();                             // 하나씩 지운 날과 한 번에 지운 때('until'), 지운 순서대로
+      let goal = null;                                    // 오늘부터 이 날까지 전부 지움
+      const more = {};                                    // 만나는 날을 몇 번 늘렸는지
 
       function state() {
         const base = todayDate();
@@ -1103,7 +1098,6 @@
           gone.add(id(cur.shown));
           drop();
         }
-        save();
         render(true);
         rest(500); // 손을 떼기 전에 다음 날까지 이어서 지워지지 않게
       }
@@ -1179,7 +1173,6 @@
           goal = pick;
           gone.delete('until');
           gone.add('until');
-          save();
           navigator.vibrate?.([40, 50, 90]);
           render(true);
           undo.focus({ preventScroll: true });
@@ -1237,7 +1230,6 @@
         const all = cur.back === 'all', was = iso(cur.shown);
         if (all) goal = null;
         gone.delete(all ? 'until' : id(cur.back));
-        save();
         const pile = [...$('shreds').querySelectorAll('[data-pile]')].slice(all ? 0 : -STRIPS);
         for (const el of pile) el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: 'forwards' }).onfinish = () => el.remove();
         render(true);
@@ -1269,6 +1261,7 @@
         return true;
       }
       setInterval(() => { if (!refresh() && !running && !busy) clock(); }, 1000);
+      addEventListener('pageshow', e => { if (e.persisted) location.reload(); }); // 뒤로 가기로 돌아와도 오늘부터
       document.addEventListener('visibilitychange', () => {
         if (document.hidden) stop();
         else if (!refresh() && !running && !busy && !p) render(); // 자고 일어나서 다시 열었을 때
