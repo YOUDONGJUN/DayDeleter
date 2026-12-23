@@ -443,9 +443,9 @@
     .name {
       flex: none;
       white-space: nowrap;
-      font-size: 14px;
+      font-size: 13px;
       font-weight: 700;
-      line-height: 1.35;
+      line-height: 1.4;
     }
 
     .name b {
@@ -453,6 +453,11 @@
       font-family: var(--display);
       font-weight: 900;
       font-size: 18px;
+    }
+
+    .name small {
+      /* 윗줄보다 길어지면 팍스가 좁아짐 */
+      font-size: 11px;
     }
 
     .clock {
@@ -1066,7 +1071,7 @@
         <div class="mouth"></div>
         <div class="shell">
           <div class="panel">
-            <div class="name"><b id="machine">하루 삭제기</b>희수 전용</div>
+            <div class="name"><b id="machine">하루 삭제기</b>희수 전용 <small>v1.1.0</small></div>
             <div class="pax" id="pax" aria-hidden="true"></div>
             <div class="clock"><small id="clockName"></small><span id="clock">24:00:00</span></div>
           </div>
