@@ -929,6 +929,7 @@
       let sure = false;    // 특별한 날을 진짜 지울 거냐고 물어본 상태
       let resting = 0;     // 노란 버튼이 잠깐 쉬는 중
       let queued = false;  // 쉬는 사이에 새로 누르고 있는지
+      let held = false;    // 손가락이나 마우스로 누르고 있는지
 
       const extra = () => Number(more[iso(cur.base)]) || 0;
       const isToday = () => iso(cur.shown) === iso(cur.base);
@@ -1248,9 +1249,12 @@
       hold.addEventListener('pointerdown', e => {
         if (e.button || !e.isPrimary) return;
         hold.setPointerCapture(e.pointerId);
+        held = true;
         start();
       });
-      for (const type of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur']) hold.addEventListener(type, stop);
+      for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) hold.addEventListener(type, () => { held = false; stop(); });
+      // 사파리는 버튼을 누르는 순간 포커스를 빼버림. 누르고 있을 때는 창을 벗어난 경우에만 멈춤
+      hold.addEventListener('blur', () => { if (!held || !document.hasFocus()) stop(); });
       hold.addEventListener('contextmenu', e => e.preventDefault());
 
       const isPress = e => e.key === ' ' || e.key === 'Enter';
