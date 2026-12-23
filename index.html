@@ -39,7 +39,10 @@
       --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
       --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 
-      --rest: 498px;
+      --title: clamp(26px, 7.6vw, 38px);
+      --say: calc(var(--title) * 1.25 + 56px);
+      /* 문장 칸: 제목 한 줄 + 아래 문구 두 줄. 문구가 길어져도 기계가 안 밀리게 */
+      --rest: calc(406px + var(--say));
       /* 종이 말고 나머지가 차지하는 높이 */
       /* 종이 크기: 화면 높이에 맞춰 줄어듦 */
       --h: clamp(180px, calc(100svh - var(--rest)), 350px);
@@ -145,7 +148,7 @@
 
     /* ---------- 문장 ---------- */
     .say {
-      min-height: 92px;
+      min-height: var(--say);
       margin: 14px 0 20px;
       text-align: center;
     }
@@ -153,7 +156,7 @@
     h1 {
       font-family: var(--display);
       font-weight: 900;
-      font-size: clamp(26px, 7.6vw, 38px);
+      font-size: var(--title);
       line-height: 1.25;
       letter-spacing: -0.02em;
       text-wrap: balance;
@@ -373,6 +376,7 @@
     }
 
     .clock {
+      min-width: 104px;
       padding: 5px 10px 6px;
       border-radius: 7px;
       background: var(--night-deep);
@@ -624,7 +628,7 @@
 
     @media (max-height: 700px) {
       :root {
-        --rest: 438px;
+        --rest: calc(350px + var(--say));
       }
 
       main {
@@ -636,8 +640,7 @@
       }
 
       .say {
-        min-height: 82px;
-        margin: 8px 0 18px;
+        margin: 6px 0 14px;
       }
 
       .after {
@@ -659,14 +662,6 @@
     }
 
     @media (max-height: 640px) {
-      :root {
-        --rest: 446px;
-      }
-
-      .say {
-        min-height: 90px;
-      }
-
       .face {
         padding-top: 1.1em;
       }
@@ -755,7 +750,7 @@
     (() => {
       const HOLD_MS = 2600;      // 하루를 다 가는 데 걸리는 시간
       const SURE_MS = 5000;      // 특별한 날은 더 오래 눌러야 지워짐
-      const ASK_MS = 6000;       // 되묻고 나서 기다려주는 시간
+      const ASK_MS = 6000;       // 되묻거나 누르다 말았을 때 기다려주는 시간
       const RANGE_MS = 5000;     // 여러 날을 한 번에 갈 때 걸리는 최대 시간
       const DAY = 86400;         // 하루 (초)
       const STRIPS = 15;
@@ -847,14 +842,14 @@
       const id = d => iso(d) + (special(d) ? '!' : '');   // 특별한 날은 되묻고 지운 것만 인정
       let gone = new Set();                               // 하나씩 지운 날과 한 번에 지운 때('until'), 지운 순서대로
       try { gone = new Set(load(KEY, [])); } catch { }
-      let goal = load(`${KEY}-until`, null);              // 오늘부터 이 날 전까지 전부 지움
+      let goal = load(`${KEY}-until`, null);              // 오늘부터 이 날까지 전부 지움
       if (!/^\d{4}-\d\d-\d\d$/.test(goal)) goal = null;
       const more = Object(load(`${KEY}-more`, {}));       // 만나는 날을 몇 번 늘렸는지
       const save = () => { store(KEY, [...gone]); store(`${KEY}-until`, goal); store(`${KEY}-more`, more); };
 
       function state() {
         const base = todayDate();
-        const swept = d => !!goal && iso(d) >= iso(base) && iso(d) < goal && !special(d);
+        const swept = d => !!goal && iso(d) >= iso(base) && iso(d) <= goal && !special(d);
         const dead = d => gone.has(id(d)) || swept(d);
         const alive = d => { while (dead(d)) d = add(d, 1); return d; };
         const shown = alive(base);                        // 화면에 띄울 날: 아직 안 지운 가장 가까운 날
@@ -863,7 +858,7 @@
         const cut = [];                                   // 오늘부터 shown 전까지 사라진 날들
         for (let d = base; iso(d) !== iso(shown); d = add(d, 1)) cut.push(d);
         let sweptDays = 0;
-        if (goal) for (let d = base; iso(d) < goal; d = add(d, 1)) if (swept(d)) sweptDays++;
+        if (goal) for (let d = base; iso(d) <= goal; d = add(d, 1)) if (swept(d)) sweptDays++;
         const byHand = k => { const d = parse(k.slice(0, 10)); return iso(d) >= iso(base) && k === id(d) && !swept(d); };
         const latest = [...gone].reverse().find(k => k === 'until' ? sweptDays : byHand(k));
         const back = latest && latest !== 'until' ? parse(latest.slice(0, 10)) : sweptDays ? 'all' : null; // 되돌릴 대상: 가장 나중에 지운 것
@@ -895,8 +890,8 @@
       function drawWeek(s, animate) {
         const ul = $('week');
         const before = new Map([...ul.children].map(li => [li.dataset.d, li.getBoundingClientRect().left]));
-        ul.innerHTML = week(s).map((d, i) => {
-          const sp = special(d), isNow = !i;
+        ul.innerHTML = week(s).map(d => {
+          const sp = special(d), isNow = iso(d) === iso(s.shown);
           return `<li data-d="${iso(d)}" class="${isNow ? 'now' : ''} ${sp?.kind || ''}" aria-label="${md(d)} ${name(d)}${iso(d) === iso(s.base) ? ', 오늘' : ''}${sp ? `, ${sp.day}` : ''}">${name(d)[0]}<small>${d.getDate()}</small></li>`;
         }).join('');
         if (!animate || calm.matches) return;
@@ -931,15 +926,23 @@
       let cur, p = 0, running = false, busy = false, raf = 0, last = 0, auto = false, strips = [], hush = 0;
       let pick = '';       // 날짜 선택에 떠 있는 날
       let sweeping = false; // 여러 날을 한 번에 가는 중
-      let lift = false;    // 남기는 날은 갈지 않고 위로 넘김
       let sure = false;    // 특별한 날을 진짜 지울 거냐고 물어본 상태
+      let resting = 0;     // 노란 버튼이 잠깐 쉬는 중
+      let queued = false;  // 쉬는 사이에 새로 누르고 있는지
 
       const extra = () => Number(more[iso(cur.base)]) || 0;
       const isToday = () => iso(cur.shown) === iso(cur.base);
       const who = () => isToday() ? '오늘' : name(cur.shown);
 
+      function kept(end) { // 오늘부터 end까지 한 번에 지울 때 남는 특별한 날
+        const days = Object.keys(SPECIAL).filter(k => k >= iso(cur.base) && k <= end && !cur.dead(parse(k)));
+        return !days.length ? '' : days.every(k => SPECIAL[k].kind === 'meet') ? '만나는 날' : '특별한 날';
+      }
+
+      const sweptText = () => `${kept(goal) ? `${kept(goal)}만 남기고` : `${md(parse(goal))}까지`} ${cur.sweptDays}일 없앴어`;
+
       function sayIdle() {
-        const { base, today, shown, next, cut, sweptDays, back, dead } = cur, n = name(shown), sp = special(shown);
+        const { base, today, shown, next, cut, back, dead } = cur, n = name(shown), sp = special(shown);
         const night = isLate() ? ' 잘 자' : '';
         if (today) {
           const again = !dead(add(base, 1)) && special(add(base, 1));
@@ -951,7 +954,7 @@
           const then = special(next), off = holiday(shown) || (shown.getDay() % 6 === 0 ? n : '');
           return say(`오늘은 ${n}이야`, then ? `오늘만 없애면 ${then.title}이야` : off ? `${off}인데 진짜 없앨 거야?` : '버튼을 꾹 누르고 있으면 없어져');
         }
-        const lost = back === 'all' ? `${md(parse(goal))}까지 ${sweptDays}일 없앴어`
+        const lost = back === 'all' ? sweptText()
           : (cut.length > 6 ? `${md(cut[0])}부터 ${md(cut.at(-1))}까지`
             : cut.length > 2 ? `${name(cut[0])}부터 ${name(cut.at(-1))}까지` : `${cut.map(name).join('이랑 ')}은`) + ' 없어졌어';
         if (sp) return say(`내일은 ${sp.title}!!`, `${lost}.${night}`);
@@ -962,7 +965,6 @@
       function render(animateWeek) {
         cur = state();
         p = 0;
-        lift = false;
         for (const s of strips) s.el.remove(); // 갈다 만 조각이 다른 날에 섞이지 않게
         strips = [];
         app.classList.remove('partial', 'running');
@@ -1022,7 +1024,7 @@
       }
 
       function place() { // p 하나로 종이와 조각을 맞춤
-        const y = lift ? -p * 112 : cur.today && !sweeping ? (1 - p) * 100 : p * 100; // 늘릴 때는 오늘이 한 장 더 올라옴
+        const y = cur.today && !sweeping ? (1 - p) * 100 : p * 100; // 늘릴 때는 오늘이 한 장 더 올라옴
         topEl.style.transform = `translateY(${y}%)`;
         for (const s of strips) {
           s.slip.style.transform = `translateY(${(p - 1) * 100}%)`;
@@ -1039,7 +1041,8 @@
       }
 
       function start() {
-        if (busy || running) return;
+        if (busy || resting) queued = !sweeping;
+        if (busy || resting || running) return;
         const sp = !cur.today && special(cur.shown);
         if (sp && !sure) return ask();
         if (!cur.today && !strips.length) makeStrips(cur.shown);
@@ -1050,6 +1053,17 @@
         else say(cur.today ? '오늘 늘리는 중' : `${who()} 없애는 중`, '손 떼지 마');
         last = performance.now();
         raf = requestAnimationFrame(tick);
+      }
+      function rest(ms) { // 노란 버튼만 잠깐 쉼. 그 사이에 새로 누른 게 있으면 이어서 시작
+        queued = false;
+        clearTimeout(resting);
+        resting = setTimeout(() => {
+          resting = 0;
+          hold.classList.remove('down');
+          app.classList.remove('refuse');
+          if (queued) start();
+          queued = false;
+        }, ms);
       }
       function tick(t) {
         const dt = Math.min(Math.max(t - last, 0), 250);
@@ -1064,21 +1078,23 @@
       }
       function stop() {
         hold.classList.remove('down');
+        queued = false;
         if (!running || auto) return;
         running = false;
         cancelAnimationFrame(raf);
         app.classList.remove('running');
-        if (sure) return spare();
+        if (sure) return rewind(() => blurt('휴, 살았다', `${special(cur.shown).day}은 그대로야`));
+        if (p < 0.12) return rewind(() => blurt('꾹 누르고 있어야 해', `손을 떼지 말고 3초만 ${cur.today ? '눌러봐' : '참아봐'}`));
         app.classList.add('partial');
         if (cur.today) say(`오늘이 ${24 * (1 + extra()) + Math.floor(p * 24)}시간이 됐어`, '마저 꾹 눌러줘');
         else say(`${who()}이 ${secs() > 3600 ? `${Math.ceil(secs() / 3600)}시간` : `${Math.ceil(secs() / 60)}분`} 남았어`, '마저 꾹 눌러줘');
         setText(hold, '이어서 꾹 누르기');
+        hush = setTimeout(() => { if (!running && !busy) rewind(); }, ASK_MS); // 누르다 만 채로 두면 원래대로
       }
 
       function finish() {
         running = false;
         auto = false;
-        busy = true;
         hold.classList.remove('down');
         navigator.vibrate?.([40, 50, 90]);
         if (cur.today) more[iso(cur.base)] = extra() + 1;
@@ -1087,14 +1103,12 @@
           drop();
         }
         save();
-        // 손을 떼기 전에 다음 날까지 이어서 지워지지 않게 잠깐 쉼
-        setTimeout(() => { busy = false; }, 500);
         render(true);
+        rest(500); // 손을 떼기 전에 다음 날까지 이어서 지워지지 않게
       }
 
       function ask() { // 특별한 날은 파쇄기가 종이를 뱉어내고 되물음
         auto = false;
-        busy = true;
         hold.classList.add('down');
         app.classList.add('refuse');
         navigator.vibrate?.([30, 60, 30]);
@@ -1103,25 +1117,24 @@
         if (!calm.matches) topEl.animate(
           [{ transform: 'none' }, { transform: 'translateY(7%)', offset: 0.35 }, { transform: 'translateY(-2%)', offset: 0.75 }, { transform: 'none' }],
           { duration: 420, easing: 'ease-out' });
-        setTimeout(() => {
-          busy = false;
-          hold.classList.remove('down');
-          app.classList.remove('refuse');
-        }, 450);
+        rest(450);
       }
 
-      function spare() { // 특별한 날은 중간에 손을 떼면 종이가 도로 올라옴
+      function rewind(then) { // 갈다 만 종이를 도로 물림
         busy = true;
-        const from = p, t0 = performance.now(), day = special(cur.shown).day;
+        queued = false;
+        const from = p, t0 = performance.now(), ms = 160 + 260 * from;
         const step = t => {
-          const k = calm.matches ? 1 : Math.min(1, Math.max(0, t - t0) / 420);
+          const k = calm.matches ? 1 : Math.min(1, Math.max(0, t - t0) / ms);
           p = from * (1 - k) ** 3;
           place();
           clock();
           if (k < 1) return void requestAnimationFrame(step);
           busy = false;
           render();
-          blurt('휴, 살았다', `${day}은 그대로야`);
+          if (queued) start();
+          else then?.();
+          queued = false;
         };
         requestAnimationFrame(step);
       }
@@ -1151,11 +1164,14 @@
       function sweep() {
         if (busy || running || p) return;
         if (refresh()) return; // 켜둔 사이에 날이 바뀌었으면 화면부터 맞춤
+        setSure(false);
         const days = [];
-        for (let d = cur.base; iso(d) < pick; d = add(d, 1)) if (!cur.dead(d)) days.push(d);
-        let left = days.filter(d => !special(d)).length;
+        for (let d = cur.base; iso(d) <= pick; d = add(d, 1)) if (!cur.dead(d) && !special(d)) days.push(d);
         const end = md(parse(pick));
-        if (!left) return blurt(`${end}까지는 지울 날이 없어`, '날짜를 더 뒤로 골라줘');
+        if (!days.length) return blurt(`${end}까지는 지울 날이 없어`, '날짜를 더 뒤로 골라줘');
+
+        let land = cur.base; // 다 갈고 나서 남는 첫 날. 마지막 장 밑에 미리 깔아둠
+        while (cur.dead(land) || (iso(land) <= pick && !special(land))) land = add(land, 1);
 
         const finale = () => {
           busy = sweeping = false;
@@ -1166,32 +1182,34 @@
           navigator.vibrate?.([40, 50, 90]);
           render(true);
           undo.focus({ preventScroll: true });
-          if (!calm.matches && !cur.today) topEl.animate([{ transform: 'translateY(-112%)' }, { transform: 'none' }], { duration: 480, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
+          if (cur.today) blurt($('line').textContent, `${sweptText()}. 오늘은 그대로야`, 5000);
         };
         if (calm.matches) return finale();
 
         busy = sweeping = true;
         app.classList.add('running');
-        say(`${end}까지 없애는 중`, days.some(special) ? '특별한 날은 남겨둘게. 손 떼고 있어도 돼' : '손 떼고 있어도 돼');
+        say(`${end}까지 없애는 중`, kept(pick) ? `${kept(pick)}은 남겨둘게. 손 떼고 있어도 돼` : '손 떼고 있어도 돼');
         setText(hold, '알아서 지우는 중');
         setText($('clockName'), '남은 일수');
         const total = Math.min(RANGE_MS, 700 + days.length * 420);
-        let at = -1, spent = 0, cutAt = 0;
-        last = performance.now();
+        const cut = new Set(); // 방금 갈려서 위쪽 요일 줄에서도 빠지는 날
+        const alive = d => { while (cut.has(iso(d)) || cur.dead(d)) d = add(d, 1); return d; };
+        let at = -1, spent = 0, cutAt = 0, weekAt = 0;
         const step = t => {
           spent += Math.min(Math.max(t - last, 0), 100);
           last = t;
           const pos = days.length * Math.min(1, spent / total) ** 1.7; // 점점 빨라짐
           const i = Math.min(days.length - 1, Math.floor(pos));
           if (i !== at) {
-            for (let k = Math.max(at, 0); k < i; k++) if (!special(days[k])) left--;
+            for (let k = Math.max(at, 0); k < i; k++) cut.add(iso(days[k]));
             at = i;
-            lift = !!special(days[i]);
-            if (strips.length && (lift || spent - cutAt > 90)) drop(); // 너무 빠를 때는 조각을 새로 안 만듦
-            if (!lift && !strips.length) { makeStrips(days[i]); cutAt = spent; }
+            if (strips.length && spent - cutAt > 90) drop(); // 너무 빠를 때는 조각을 새로 안 만듦
+            if (!strips.length) { makeStrips(days[i]); cutAt = spent; }
             put(topEl, days[i]);
-            put(under, days[i + 1] || cur.alive(parse(pick)));
-            setText($('clock'), `${left}일`);
+            put(under, days[i + 1] || land);
+            drawWeek({ ...cur, alive, shown: days[i] }, spent - weekAt > 300);
+            weekAt = spent;
+            setText($('clock'), `${days.length - i}일`);
             navigator.vibrate?.(18);
           }
           p = spent >= total ? 1 : pos - i;
@@ -1200,7 +1218,12 @@
           drop();
           finale();
         };
-        raf = requestAnimationFrame(step);
+        const begin = () => { last = performance.now(); raf = requestAnimationFrame(step); };
+        if (iso(cur.shown) === iso(days[0])) return begin();
+        put(under, cur.shown); // 지금 보이는 날이 남기는 날이면 그 위로 첫 장을 내림
+        put(topEl, days[0]);
+        place();
+        topEl.animate([{ transform: 'translateY(-112%)' }, { transform: 'none' }], { duration: 320, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' }).onfinish = begin;
       }
 
       until.addEventListener('click', () => { try { until.showPicker?.(); } catch { } });
@@ -1234,7 +1257,7 @@
       hold.addEventListener('keydown', e => { if (isPress(e)) { e.preventDefault(); if (!e.repeat) start(); } });
       hold.addEventListener('keyup', e => { if (isPress(e)) { e.preventDefault(); stop(); } });
       // 화면 낭독기처럼 길게 누를 수 없는 입력은 한 번에 끝까지
-      hold.addEventListener('click', e => { if (e.detail === 0 && !running && !busy) { auto = true; start(); } });
+      hold.addEventListener('click', e => { if (e.detail === 0 && !running && !busy && !resting) { auto = true; start(); } });
 
       function refresh() { // 날이 바뀌었으면 갈다 만 것도 버리고 새로 그림
         if (running || busy || iso(todayDate()) === iso(cur.base)) return false;
