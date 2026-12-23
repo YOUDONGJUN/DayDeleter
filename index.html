@@ -757,7 +757,7 @@
       const SURE_MS = 5000;      // 특별한 날은 더 오래 눌러야 지워짐
       const ASK_MS = 6000;       // 되묻고 나서 기다려주는 시간
       const RANGE_MS = 5000;     // 여러 날을 한 번에 갈 때 걸리는 최대 시간
-      const NIGHT_ENDS = 5;      // 새벽 5시 전에는 아직 '어제 밤'으로 침
+      const DAY = 86400;         // 하루 (초)
       const STRIPS = 15;
 
       /* ---------- 특별한 날: 한 번에 지울 때는 남기고, 하나씩 지울 때는 되물음 ---------- */
@@ -833,13 +833,11 @@
       const isEve = d => d.getMonth() === 11 && d.getDate() === 24;
 
       // 테스트용: 주소 뒤에 ?now=2026-12-22T23:30 을 붙이면 그 시각으로 동작 (기록도 따로 저장)
-      const fake = new Date(new URLSearchParams(location.search).get('now') || NaN);
-      const now = () => isNaN(fake) ? new Date() : new Date(fake);
-      function tonight() {
-        const n = now();
-        return add(n, n.getHours() < NIGHT_ENDS ? -1 : 0);
-      }
-      const isLate = () => { const h = now().getHours(); return h >= 20 || h < NIGHT_ENDS; };
+      const fake = new Date(new URLSearchParams(location.search).get('now') || NaN).getTime();
+      const opened = Date.now();
+      const now = () => isNaN(fake) ? new Date() : new Date(fake + Date.now() - opened);
+      const todayDate = () => add(now(), 0);
+      const isLate = () => { const h = now().getHours(); return h >= 20 || h < 5; };
 
       /* ---------- 기록 ---------- */
       const KEY = isNaN(fake) ? 'day-deleter' : 'day-deleter-test';
@@ -849,28 +847,27 @@
       const id = d => iso(d) + (special(d) ? '!' : '');   // 특별한 날은 되묻고 지운 것만 인정
       let gone = new Set();                               // 하나씩 지운 날과 한 번에 지운 때('until'), 지운 순서대로
       try { gone = new Set(load(KEY, [])); } catch { }
-      let goal = load(`${KEY}-until`, null);              // 이 날 전까지 전부 지움. 시작은 항상 지금
+      let goal = load(`${KEY}-until`, null);              // 오늘부터 이 날 전까지 전부 지움
       if (!/^\d{4}-\d\d-\d\d$/.test(goal)) goal = null;
       const more = Object(load(`${KEY}-more`, {}));       // 만나는 날을 몇 번 늘렸는지
       const save = () => { store(KEY, [...gone]); store(`${KEY}-until`, goal); store(`${KEY}-more`, more); };
 
       function state() {
-        const base = tonight();
-        const swept = d => !!goal && iso(d) > iso(base) && iso(d) < goal && !special(d);
+        const base = todayDate();
+        const swept = d => !!goal && iso(d) >= iso(base) && iso(d) < goal && !special(d);
         const dead = d => gone.has(id(d)) || swept(d);
         const alive = d => { while (dead(d)) d = add(d, 1); return d; };
-        const already = dead(base);                       // 삭제한 날이 진짜로 와버린 경우
-        const today = already ? undefined : special(base);
-        const shown = alive(already ? base : add(base, 1));
+        const shown = alive(base);                        // 화면에 띄울 날: 아직 안 지운 가장 가까운 날
+        const today = iso(shown) === iso(base) ? special(base) : undefined; // 오늘이 특별한 날이면 지우는 대신 늘림
         const next = alive(add(shown, 1));
-        const cut = [];                                   // 오늘 밤과 shown 사이에서 사라진 날들
-        for (let d = already ? base : add(base, 1); iso(d) !== iso(shown); d = add(d, 1)) cut.push(d);
+        const cut = [];                                   // 오늘부터 shown 전까지 사라진 날들
+        for (let d = base; iso(d) !== iso(shown); d = add(d, 1)) cut.push(d);
         let sweptDays = 0;
-        if (goal) for (let d = add(base, 1); iso(d) < goal; d = add(d, 1)) if (swept(d)) sweptDays++;
-        const byHand = new Map(cut.filter(d => !swept(d)).map(d => [id(d), d]));
-        const latest = [...gone].reverse().find(k => k === 'until' ? sweptDays : byHand.has(k));
-        const back = byHand.get(latest) || (sweptDays ? 'all' : null); // 되돌릴 대상: 가장 나중에 지운 것
-        return { base, today, already, shown, next, cut, sweptDays, back, dead, alive };
+        if (goal) for (let d = base; iso(d) < goal; d = add(d, 1)) if (swept(d)) sweptDays++;
+        const byHand = k => { const d = parse(k.slice(0, 10)); return iso(d) >= iso(base) && k === id(d) && !swept(d); };
+        const latest = [...gone].reverse().find(k => k === 'until' ? sweptDays : byHand(k));
+        const back = latest && latest !== 'until' ? parse(latest.slice(0, 10)) : sweptDays ? 'all' : null; // 되돌릴 대상: 가장 나중에 지운 것
+        return { base, today, shown, next, cut, sweptDays, back, dead, alive };
       }
 
       /* ---------- 그리기 ---------- */
@@ -899,8 +896,8 @@
         const ul = $('week');
         const before = new Map([...ul.children].map(li => [li.dataset.d, li.getBoundingClientRect().left]));
         ul.innerHTML = week(s).map((d, i) => {
-          const sp = special(d), isNow = !i && !(s.already && sp);
-          return `<li data-d="${iso(d)}" class="${isNow ? 'now' : ''} ${sp?.kind || ''}" aria-label="${md(d)} ${name(d)}${isNow ? ', 오늘' : ''}${sp ? `, ${sp.day}` : ''}">${name(d)[0]}<small>${d.getDate()}</small></li>`;
+          const sp = special(d), isNow = !i;
+          return `<li data-d="${iso(d)}" class="${isNow ? 'now' : ''} ${sp?.kind || ''}" aria-label="${md(d)} ${name(d)}${iso(d) === iso(s.base) ? ', 오늘' : ''}${sp ? `, ${sp.day}` : ''}">${name(d)[0]}<small>${d.getDate()}</small></li>`;
         }).join('');
         if (!animate || calm.matches) return;
         for (const li of ul.children) {
@@ -912,13 +909,13 @@
         }
       }
 
-      function drawDday(s) { // 지운 날은 빼고 셈
+      function drawDday(s) { // 오늘부터 그 전날까지, 지운 날은 빼고 셈
         const from = iso(s.base), rest = Object.keys(SPECIAL).filter(k => k > from).sort();
         const count = (kind, label) => {
           const to = rest.find(k => SPECIAL[k].kind === kind && !s.dead(parse(k)));
           if (!to) return '';
           let real = 0, left = 0;
-          for (let d = add(s.base, 1); iso(d) <= to; d = add(d, 1)) { real++; if (!s.dead(d)) left++; }
+          for (let d = s.base; iso(d) < to; d = add(d, 1)) { real++; if (!s.dead(d)) left++; }
           return `<span>${label}까지 ${left < real ? `<s>${real}일</s> ` : ''}<b>${left}일</b></span>`;
         };
         $('dday').innerHTML = count('meet', '만나는 날') + count('wait', '기다리는 날');
@@ -938,9 +935,11 @@
       let sure = false;    // 특별한 날을 진짜 지울 거냐고 물어본 상태
 
       const extra = () => Number(more[iso(cur.base)]) || 0;
+      const isToday = () => iso(cur.shown) === iso(cur.base);
+      const who = () => isToday() ? '오늘' : name(cur.shown);
 
       function sayIdle() {
-        const { base, today, shown, cut, already, sweptDays, dead } = cur, n = name(shown), sp = special(shown);
+        const { base, today, shown, next, cut, sweptDays, back, dead } = cur, n = name(shown), sp = special(shown);
         const night = isLate() ? ' 잘 자' : '';
         if (today) {
           const again = !dead(add(base, 1)) && special(add(base, 1));
@@ -949,17 +948,15 @@
           return say(`오늘은 ${today.title}!!`, '꾹 누르고 있으면 오늘이 더 길어져');
         }
         if (!cut.length) {
-          if (sp) return say(`내일은 ${sp.title}!!`, sweptDays ? `${md(parse(goal))}까지 ${sweptDays}일 없앴어.${night}` : `이 날은 파쇄기도 지우기 싫대.${night}`);
-          const off = holiday(shown) || (shown.getDay() % 6 === 0 ? n : '');
-          return say(`내일은 ${n}이야`, off ? `${off}인데 진짜 없앨 거야?` : '버튼을 꾹 누르고 있으면 없어져');
+          const then = special(next), off = holiday(shown) || (shown.getDay() % 6 === 0 ? n : '');
+          return say(`오늘은 ${n}이야`, then ? `오늘만 없애면 ${then.title}이야` : off ? `${off}인데 진짜 없앨 거야?` : '버튼을 꾹 누르고 있으면 없어져');
         }
-        const lost = cut.length > 6 ? `${md(cut[0])}부터 ${md(cut.at(-1))}까지`
-          : cut.length > 2 ? `${name(cut[0])}부터 ${name(cut.at(-1))}까지` : `${cut.map(name).join('이랑 ')}은`;
-        if (already && sp) return say(`다음은 ${sp.title}!!`, `${lost} 이미 없앴어`);
-        if (already) return say(`오늘은 ${n}이야`, `${lost} 이미 없앴어. 누가 뭐래도 ${n}이야`);
-        if (sp) return say(`내일은 ${sp.title}!!`, `${lost} 없어졌어.${night}`);
+        const lost = back === 'all' ? `${md(parse(goal))}까지 ${sweptDays}일 없앴어`
+          : (cut.length > 6 ? `${md(cut[0])}부터 ${md(cut.at(-1))}까지`
+            : cut.length > 2 ? `${name(cut[0])}부터 ${name(cut.at(-1))}까지` : `${cut.map(name).join('이랑 ')}은`) + ' 없어졌어';
+        if (sp) return say(`내일은 ${sp.title}!!`, `${lost}.${night}`);
         const bonus = holiday(shown) || (isEve(shown) ? '크리스마스이브' : '');
-        say(`내일 일어나면 ${n}!!`, `${lost} 없어졌어.${bonus ? ` 게다가 ${bonus}${iya(bonus)}.` : ''}${night}`);
+        say(`내일 일어나면 ${n}!!`, `${lost}.${bonus ? ` 게다가 ${bonus}${iya(bonus)}.` : ''}${night}`);
       }
 
       function render(animateWeek) {
@@ -969,8 +966,7 @@
         for (const s of strips) s.el.remove(); // 갈다 만 조각이 다른 날에 섞이지 않게
         strips = [];
         app.classList.remove('partial', 'running');
-        const n = name(cur.shown);
-        put(topEl, cur.today ? cur.base : cur.shown);
+        put(topEl, cur.shown);
         put(under, cur.today ? cur.base : cur.next);
         place();
         drawWeek(cur, animateWeek);
@@ -978,21 +974,21 @@
         sayIdle();
         clock();
         setText($('machine'), cur.today ? '하루 연장기' : '하루 삭제기');
-        setText($('clockName'), `${cur.today ? '오늘' : n} 남은 시간`);
+        setText($('clockName'), `${who()} 남은 시간`);
         setSure(false);
         drawAfter();
       }
       function setSure(on) {
         sure = on;
         app.classList.toggle('sure', on);
-        const n = name(cur.shown);
+        const n = who();
         setText(hold, on ? '그래도 꾹 눌러서 삭제'
           : cur.today ? (extra() ? '또 꾹 눌러서 늘리기' : '꾹 눌러서 오늘 늘리기')
             : cur.cut.length ? `${n}도 꾹 눌러서 삭제` : `꾹 눌러서 ${n} 삭제`);
       }
 
       function drawAfter() {
-        const { base, back, sweptDays } = cur, min = iso(add(base, 2));
+        const { base, back, sweptDays } = cur, min = iso(add(base, 1));
         until.min = min;
         until.max = iso(add(base, 365));
         if (!pick || pick < min) setPick(TARGET >= min ? TARGET : iso(add(base, 7)));
@@ -1033,8 +1029,12 @@
           if (!calm.matches) s.win.style.transform = `rotate(${-s.fan * 13 * p + Math.sin(p * 22 + s.seed) * 1.3 * p}deg)`;
         }
       }
+      function secs() { // 화면에 떠 있는 날의 남은 시간(초). 오늘은 지금부터 자정까지
+        const { base } = cur, rest = Math.max(0, new Date(base.getFullYear(), base.getMonth(), base.getDate() + 1) - now()) / 1000;
+        return cur.today ? rest + (extra() + p) * DAY : (isToday() ? rest : DAY) * (1 - p);
+      }
       function clock() {
-        const left = Math.round((cur.today ? 1 + extra() + p : 1 - p) * 86400);
+        const left = Math.ceil(secs());
         setText($('clock'), [left / 3600, left / 60 % 60, left % 60].map(v => String(Math.floor(v)).padStart(2, '0')).join(':'));
       }
 
@@ -1047,7 +1047,7 @@
         app.classList.add('running');
         hold.classList.add('down');
         if (sp) say(`${name(cur.shown)} 없애는 중…`, '지금이라도 손 떼면 살릴 수 있어');
-        else say(cur.today ? '오늘 늘리는 중' : `${name(cur.shown)} 없애는 중`, '손 떼지 마');
+        else say(cur.today ? '오늘 늘리는 중' : `${who()} 없애는 중`, '손 떼지 마');
         last = performance.now();
         raf = requestAnimationFrame(tick);
       }
@@ -1071,7 +1071,7 @@
         if (sure) return spare();
         app.classList.add('partial');
         if (cur.today) say(`오늘이 ${24 * (1 + extra()) + Math.floor(p * 24)}시간이 됐어`, '마저 꾹 눌러줘');
-        else say(`${name(cur.shown)}이 ${Math.ceil((1 - p) * 24)}시간 남았어`, '마저 꾹 눌러줘');
+        else say(`${who()}이 ${secs() > 3600 ? `${Math.ceil(secs() / 3600)}시간` : `${Math.ceil(secs() / 60)}분`} 남았어`, '마저 꾹 눌러줘');
         setText(hold, '이어서 꾹 누르기');
       }
 
@@ -1152,7 +1152,7 @@
         if (busy || running || p) return;
         if (refresh()) return; // 켜둔 사이에 날이 바뀌었으면 화면부터 맞춤
         const days = [];
-        for (let d = add(cur.base, 1); iso(d) < pick; d = add(d, 1)) if (!cur.dead(d)) days.push(d);
+        for (let d = cur.base; iso(d) < pick; d = add(d, 1)) if (!cur.dead(d)) days.push(d);
         let left = days.filter(d => !special(d)).length;
         const end = md(parse(pick));
         if (!left) return blurt(`${end}까지는 지울 날이 없어`, '날짜를 더 뒤로 골라줘');
@@ -1237,11 +1237,11 @@
       hold.addEventListener('click', e => { if (e.detail === 0 && !running && !busy) { auto = true; start(); } });
 
       function refresh() { // 날이 바뀌었으면 갈다 만 것도 버리고 새로 그림
-        if (running || busy || iso(tonight()) === iso(cur.base)) return false;
+        if (running || busy || iso(todayDate()) === iso(cur.base)) return false;
         render();
         return true;
       }
-      setInterval(refresh, 30000);
+      setInterval(() => { if (!refresh() && !running && !busy) clock(); }, 1000);
       document.addEventListener('visibilitychange', () => {
         if (document.hidden) stop();
         else if (!refresh() && !running && !busy && !p) render(); // 자고 일어나서 다시 열었을 때
