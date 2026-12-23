@@ -933,7 +933,8 @@
       color: var(--love);
     }
 
-    .bill button {
+    .bill button,
+    .ask button {
       width: 100%;
       min-height: 48px;
       margin-top: 14px;
@@ -943,6 +944,33 @@
       color: var(--paper);
       font: 700 16px/1 var(--body);
       cursor: pointer;
+    }
+
+    .ask {
+      width: min(100%, 340px);
+      padding: 24px 20px 20px;
+    }
+
+    .ask button {
+      min-height: 62px;
+      margin-top: 10px;
+    }
+
+    .ask .hint {
+      margin-bottom: 8px;
+    }
+
+    .ask small {
+      display: block;
+      margin-top: 7px;
+      font-size: 13px;
+      font-weight: 500;
+      opacity: 0.8;
+    }
+
+    #keepSome {
+      background: #e4e8f7;
+      color: var(--ink);
     }
 
     @media (max-height: 700px) {
@@ -1071,7 +1099,7 @@
         <div class="mouth"></div>
         <div class="shell">
           <div class="panel">
-            <div class="name"><b id="machine">하루 삭제기</b>희수 전용 <small>v1.1.0</small></div>
+            <div class="name"><b id="machine">하루 삭제기</b>희수 전용 <small>v1.1.1</small></div>
             <div class="pax" id="pax" aria-hidden="true"></div>
             <div class="clock"><small id="clockName"></small><span id="clock">24:00:00</span></div>
           </div>
@@ -1100,7 +1128,17 @@
         <button id="nextMonth" type="button" aria-label="다음 달"></button>
       </div>
       <div class="days" id="days"></div>
-      <p class="hint">고른 날까지 지우고 특별한 날은 남겨둬</p>
+      <p class="hint">특별한 날이 껴 있으면 지울지 물어볼게</p>
+    </div>
+  </dialog>
+
+  <dialog class="pop" id="both" aria-labelledby="bothTitle">
+    <div class="card ask">
+      <div class="pax heart"></div>
+      <h2 id="bothTitle"></h2>
+      <p class="hint" id="bothDays"></p>
+      <button id="wipeAll" type="button"></button>
+      <button id="keepSome" type="button"></button>
     </div>
   </dialog>
 
@@ -1137,7 +1175,7 @@
 
       const $ = id => document.getElementById(id);
       const app = $('app'), topEl = $('top'), under = $('under'), hold = $('hold'), undo = $('undo'), until = $('until'), go = $('go');
-      const pax = $('pax'), cal = $('cal'), bill = $('bill');
+      const pax = $('pax'), cal = $('cal'), bill = $('bill'), both = $('both');
       const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
       /* ---------- 날짜 ---------- */
@@ -1226,10 +1264,14 @@
       const gone = new Set();                             // 하나씩 지운 날과 한 번에 지운 때('until'), 지운 순서대로
       let goal = null;                                    // 오늘부터 이 날까지 전부 지움
       const more = {};                                    // 만나는 날을 몇 번 늘렸는지
+      let all = false;                                    // 그 사이의 특별한 날까지 지웠는지
+
+      // 한 번에 지울 때 이 날도 지워지는지. 오늘과 고른 날은 특별한 날이면 늘 남음
+      const loses = (d, base, end, all) => !special(d) || (all && iso(d) > iso(base) && iso(d) < end);
 
       function state() {
         const base = todayDate();
-        const swept = d => !!goal && iso(d) >= iso(base) && iso(d) <= goal && !special(d);
+        const swept = d => !!goal && iso(d) >= iso(base) && iso(d) <= goal && loses(d, base, goal, all);
         const dead = d => gone.has(id(d)) || swept(d);
         const alive = d => { while (dead(d)) d = add(d, 1); return d; };
         const shown = alive(base);                        // 화면에 띄울 날: 아직 안 지운 가장 가까운 날
@@ -1237,12 +1279,15 @@
         const next = alive(add(shown, 1));
         const cut = [];                                   // 오늘부터 shown 전까지 사라진 날들
         for (let d = base; iso(d) !== iso(shown); d = add(d, 1)) cut.push(d);
-        let sweptDays = 0;
-        if (goal) for (let d = base; iso(d) <= goal; d = add(d, 1)) if (swept(d)) sweptDays++;
+        let sweptDays = 0, total = 0;                     // 한 번에 지운 날 수, 하나씩 지운 날까지 더한 수
+        if (goal) for (let d = base; iso(d) <= goal; d = add(d, 1)) {
+          if (swept(d)) sweptDays++;
+          if (dead(d)) total++;
+        }
         const byHand = k => { const d = parse(k.slice(0, 10)); return iso(d) >= iso(base) && k === id(d) && !swept(d); };
         const latest = [...gone].reverse().find(k => k === 'until' ? sweptDays : byHand(k));
         const back = latest && latest !== 'until' ? parse(latest.slice(0, 10)) : sweptDays ? 'all' : null; // 되돌릴 대상: 가장 나중에 지운 것
-        return { base, today, shown, next, cut, sweptDays, back, dead, alive };
+        return { base, today, shown, next, cut, sweptDays, total, back, dead, alive };
       }
 
       /* ---------- 그리기 ---------- */
@@ -1321,7 +1366,7 @@
         return !days.length ? '' : days.every(k => SPECIAL[k].kind === 'meet') ? '만나는 날' : '특별한 날';
       }
 
-      const sweptText = () => `${kept(goal) ? `${kept(goal)}만 남기고` : `${md(parse(goal))}까지`} ${cur.sweptDays}일 없앴어`;
+      const sweptText = () => `${!all && kept(goal) ? `${kept(goal)}만 남기고` : `${md(parse(goal))}${special(parse(goal)) ? ' 전' : ''}까지`} ${cur.total}일 없앴어`;
 
       function sayIdle() {
         const { base, today, shown, next, cut, back, dead } = cur, n = name(shown), sp = special(shown);
@@ -1572,7 +1617,7 @@
           const x = (Math.random() - .5) * box.width * .75 - s.fan * box.width * .5;
           const size = 18 + Math.random() * 16;
           const y = floor - (love ? size : box.height / 2) - 8 - Math.random() * 44;
-          const end = `translate(${x}px, ${y}px) rotate(${love ? spin / 4 : spin}deg)`;
+          const end = `translate(${x}px, ${y}px) rotate(${love ? spin / 4 : spin}deg)${love ? '' : ' scale(0.5)'}`; // 종이는 작아져야 덩어리로 안 보임
           if (love) {
             s.el.className = 'heart-bit';
             s.el.style.width = s.el.style.height = `${size}px`;
@@ -1590,21 +1635,38 @@
       }
 
       /* ---------- 날짜까지 한 번에 ---------- */
-      function sweep() {
+      const cuts = (d, wipe) => cur.dead(d) || (iso(d) <= pick && loses(d, cur.base, pick, wipe));
+      const landing = (d, wipe) => { while (cuts(d, wipe)) d = add(d, 1); return d; }; // d부터 봐서 처음으로 남는 날
+
+      function askSweep() { // 사이에 특별한 날이 있으면 그날도 지울지 먼저 물어봄
         if (busy || running || p) return;
         if (refresh()) return; // 켜둔 사이에 날이 바뀌었으면 화면부터 맞춤
+        const inside = Object.keys(SPECIAL).filter(k => k > iso(cur.base) && k < pick && !cur.dead(parse(k))).sort();
+        if (!inside.length) return sweep(true);
+        const days = [...new Set(inside.map(k => SPECIAL[k].day))], label = days.length === 1 ? days[0] : '특별한 날';
+        const first = wipe => md(landing(add(cur.base, 1), wipe));
+        $('bothTitle').textContent = `${label}도 지울까?`;
+        $('bothDays').textContent = `${inside.map((k, i) => i && k.slice(0, 7) === inside[i - 1].slice(0, 7) ? `${Number(k.slice(8))}일` : md(parse(k))).join(', ')}이 껴 있어`;
+        $('wipeAll').innerHTML = `전부 지우기<small>바로 ${first(true)}로 가기</small>`;
+        $('keepSome').innerHTML = `${label}은 남기기<small>${first(false)}부터 남아 있어</small>`;
+        both.showModal();
+      }
+
+      function sweep(wipe) {
+        if (busy || running || p) return;
+        if (refresh()) return;
         setSure(false);
         const days = [];
-        for (let d = cur.base; iso(d) <= pick; d = add(d, 1)) if (!cur.dead(d) && !special(d)) days.push(d);
+        for (let d = cur.base; iso(d) <= pick; d = add(d, 1)) if (!cur.dead(d) && cuts(d, wipe)) days.push(d);
         const end = md(parse(pick));
         if (!days.length) return blurt(`${end}까지는 지울 날이 없어`, '날짜를 더 뒤로 골라줘');
 
-        let land = cur.base; // 다 갈고 나서 남는 첫 날. 마지막 장 밑에 미리 깔아둠
-        while (cur.dead(land) || (iso(land) <= pick && !special(land))) land = add(land, 1);
+        const land = landing(cur.base, wipe); // 다 갈고 나서 남는 첫 날. 마지막 장 밑에 미리 깔아둠
 
         const finale = () => {
           busy = sweeping = false;
           goal = pick;
+          all = wipe;
           gone.delete('until');
           gone.add('until');
           navigator.vibrate?.([40, 50, 90]);
@@ -1617,7 +1679,7 @@
 
         busy = sweeping = true;
         app.classList.add('running');
-        say(`${end}까지 없애는 중`, kept(pick) ? `${kept(pick)}은 남겨둘게. 손 떼고 있어도 돼` : '손 떼고 있어도 돼');
+        say(`${end}${wipe && special(parse(pick)) ? ' 전' : ''}까지 없애는 중`, !wipe && kept(pick) ? `${kept(pick)}은 남겨둘게. 손 떼고 있어도 돼` : '손 떼고 있어도 돼');
         setText(hold, '알아서 지우는 중');
         setText($('clockName'), '남은 일수');
         const total = Math.min(RANGE_MS, 700 + days.length * 420);
@@ -1659,14 +1721,14 @@
         const count = [0, 0, 0, 0, 0, 0, 0], left = {};
         for (let d = cur.base; iso(d) <= goal; d = add(d, 1)) {
           const sp = special(d);
-          if (!sp) count[d.getDay()]++;
-          else if (!cur.dead(d)) left[sp.day] = (left[sp.day] || 0) + 1;
+          if (cur.dead(d)) count[d.getDay()]++;
+          else if (sp) left[sp.day] = (left[sp.day] || 0) + 1;
         }
         const row = (k, v, c = '') => `<div class="${c}"><dt>${k}</dt><dd>${v}</dd></div>`;
         const next = cur.today ? cur.next : cur.shown, t = now(), two = n => String(n).padStart(2, '0');
         $('billTime').textContent = `${t.getFullYear()}.${two(t.getMonth() + 1)}.${two(t.getDate())} ${two(t.getHours())}:${two(t.getMinutes())} · 희수 전용`;
         $('billRows').innerHTML = `<dl>${[1, 2, 3, 4, 5, 6, 0].filter(w => count[w]).map(w => row(DAYS[w], `${count[w]}개`)).join('')}</dl>
-          <dl>${row('합계', `${cur.sweptDays}일 삭제`, 'sum')}</dl>
+          <dl>${row('합계', `${cur.total}일 삭제`, 'sum')}</dl>
           <dl>${Object.entries(left).map(([k, n]) => row(k, `${n}일 남김`, k === MEET ? 'love' : '')).join('')}${row('다음 날', `${md(next)} ${name(next)}`)}</dl>`;
         bill.showModal();
         bill.scrollTop = 0;
@@ -1721,17 +1783,19 @@
         month = new Date(d.getFullYear(), d.getMonth(), 1, 12);
         drawCal(k);
       });
-      for (const box of [cal, bill]) box.addEventListener('click', e => { if (e.target === box) box.close(); }); // 바깥을 누르면 닫힘
+      for (const box of [cal, both, bill]) box.addEventListener('click', e => { if (e.target === box) box.close(); }); // 바깥을 누르면 닫힘
       $('billClose').addEventListener('click', () => bill.close());
       pax.addEventListener('click', () => { if (!running && !busy) hop(); });
-      go.addEventListener('click', sweep);
+      go.addEventListener('click', askSweep);
+      $('wipeAll').addEventListener('click', () => { both.close(); sweep(true); });
+      $('keepSome').addEventListener('click', () => { both.close(); sweep(false); });
 
       undo.addEventListener('click', () => {
         if (busy || running || p || !cur.back) return;
-        const all = cur.back === 'all', was = iso(cur.shown);
-        if (all) goal = null;
-        gone.delete(all ? 'until' : id(cur.back));
-        const pile = [...$('shreds').querySelectorAll('[data-pile]')].slice(all ? 0 : -STRIPS);
+        const bulk = cur.back === 'all', was = iso(cur.shown);
+        if (bulk) goal = null;
+        gone.delete(bulk ? 'until' : id(cur.back));
+        const pile = [...$('shreds').querySelectorAll('[data-pile]')].slice(bulk ? 0 : -STRIPS);
         for (const el of pile) el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: 'forwards' }).onfinish = () => el.remove();
         render(true);
         if (undo.hidden) hold.focus({ preventScroll: true });
@@ -1759,6 +1823,7 @@
       function refresh() { // 날이 바뀌었으면 갈다 만 것도 버리고 새로 그림
         if (running || busy || iso(todayDate()) === iso(cur.base)) return false;
         cal.close();
+        both.close();
         render();
         return true;
       }
