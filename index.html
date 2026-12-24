@@ -680,7 +680,7 @@
       background: #0e1330;
     }
 
-    .range:not([hidden])+.undo:not([hidden]) {
+    .range:not([hidden])+.undo {
       padding: 0 14px;
     }
 
@@ -707,6 +707,13 @@
 
     .undo[hidden] {
       display: none;
+    }
+
+    .mode {
+      /* 만나는 날에만 나옴. 두 줄이라 좁은 폰에서도 날짜 버튼 옆에 들어감 */
+      padding: 0 18px;
+      font-size: 14px;
+      line-height: 1.25;
     }
 
     /* ---------- 달력, 영수증 창 ---------- */
@@ -1099,7 +1106,7 @@
         <div class="mouth"></div>
         <div class="shell">
           <div class="panel">
-            <div class="name"><b id="machine">하루 삭제기</b>희수 전용 <small>v1.1.2</small></div>
+            <div class="name"><b id="machine">하루 삭제기</b>희수 전용 <small>v1.1.3</small></div>
             <div class="pax" id="pax" aria-hidden="true"></div>
             <div class="clock"><small id="clockName"></small><span id="clock">24:00:00</span></div>
           </div>
@@ -1116,6 +1123,7 @@
         <button class="go" id="go" type="button">까지 <span>한 번에 </span>삭제</button>
       </div>
       <button class="undo" id="undo" type="button" aria-label="오늘로 되돌리기" hidden></button>
+      <button class="undo mode" id="mode" type="button" hidden></button>
     </div>
   </main>
 
@@ -1175,7 +1183,7 @@
 
       const $ = id => document.getElementById(id);
       const app = $('app'), topEl = $('top'), under = $('under'), hold = $('hold'), undo = $('undo'), until = $('until'), go = $('go');
-      const pax = $('pax'), cal = $('cal'), bill = $('bill'), both = $('both');
+      const pax = $('pax'), mode = $('mode'), cal = $('cal'), bill = $('bill'), both = $('both');
       const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
       /* ---------- 날짜 ---------- */
@@ -1265,17 +1273,19 @@
       let goal = null;                                    // 오늘부터 이 날까지 전부 지움
       let more = {};                                      // 만나는 날을 몇 번 늘렸는지
       let all = false;                                    // 그 사이의 특별한 날까지 지웠는지
+      let wiped = '';                                     // 그때 오늘도 특별한 날인데 같이 지웠으면 그날
+      let eraser = '';                                    // 연장기를 삭제기로 바꿔둔 날. 그날이 지나면 풀림
 
-      // 한 번에 지울 때 이 날도 지워지는지. 오늘과 고른 날은 특별한 날이면 늘 남음
-      const loses = (d, base, end, all) => !special(d) || (all && iso(d) > iso(base) && iso(d) < end);
+      // 한 번에 지울 때 이 날도 지워지는지. 고른 날은 특별한 날이면 늘 남고, 오늘은 삭제기로 바꿨을 때만 지워짐
+      const loses = (d, base, end, all, wiped) => !special(d) || (all && iso(d) < end && (iso(d) > iso(base) || iso(d) === wiped));
 
       function state() {
         const base = todayDate();
-        const swept = d => !!goal && iso(d) >= iso(base) && iso(d) <= goal && loses(d, base, goal, all);
+        const swept = d => !!goal && iso(d) >= iso(base) && iso(d) <= goal && loses(d, base, goal, all, wiped);
         const dead = d => gone.has(id(d)) || swept(d);
         const alive = d => { while (dead(d)) d = add(d, 1); return d; };
         const shown = alive(base);                        // 화면에 띄울 날: 아직 안 지운 가장 가까운 날
-        const today = iso(shown) === iso(base) ? special(base) : undefined; // 오늘이 특별한 날이면 지우는 대신 늘림
+        const today = iso(shown) === iso(base) && eraser !== iso(base) ? special(base) : undefined; // 오늘이 특별한 날이면 지우는 대신 늘림
         const next = alive(add(shown, 1));
         const cut = [];                                   // 오늘부터 shown 전까지 사라진 날들
         for (let d = base; iso(d) !== iso(shown); d = add(d, 1)) cut.push(d);
@@ -1377,6 +1387,7 @@
           if (again && isLate()) return say(`내일도 ${again.title}!!`, '오늘이 아쉬우면 꾹 눌러서 늘려');
           return say(`오늘은 ${today.title}!!`, '꾹 누르고 있으면 오늘이 더 길어져');
         }
+        if (!cut.length && sp) return say(`오늘은 ${sp.title}!!`, '그래도 지울 거면 꾹 눌러줘'); // 삭제기로 바꿔둔 특별한 날
         if (!cut.length) {
           const then = special(next), off = holiday(shown) || (shown.getDay() % 6 === 0 ? n : '');
           return say(`오늘은 ${n}이야`, then ? `오늘만 없애면 ${then.title}이야` : off ? `${off}인데 진짜 없앨 거야?` : '버튼을 꾹 누르고 있으면 없어져');
@@ -1422,7 +1433,9 @@
         if (!pick || pick < min) setPick(TARGET >= min ? TARGET : iso(add(base, 7)));
         $('range').hidden = !!sweptDays;
         undo.hidden = !latest;
-        app.classList.toggle('has-undo', !!latest);
+        mode.hidden = !isToday() || !special(base);
+        mode.innerHTML = `${cur.today ? '삭제기' : '연장기'}로<br>바꾸기`;
+        app.classList.toggle('has-undo', !!latest || !mode.hidden);
         setText(undo, sweptDays ? '오늘로 되돌리기' : '되돌리기'); // 날짜 버튼과 나란히 있을 때는 짧게
       }
       function setPick(v) {
@@ -1457,7 +1470,7 @@
       }
       function secs() { // 화면에 떠 있는 날의 남은 시간(초). 오늘은 지금부터 자정까지
         const { base } = cur, rest = Math.max(0, new Date(base.getFullYear(), base.getMonth(), base.getDate() + 1) - now()) / 1000;
-        return cur.today ? rest + (extra() + p) * DAY : (isToday() ? rest : DAY) * (1 - p);
+        return cur.today ? rest + (extra() + p) * DAY : (isToday() ? rest + extra() * DAY : DAY) * (1 - p);
       }
       function clock() {
         const left = Math.ceil(secs());
@@ -1632,16 +1645,17 @@
       }
 
       /* ---------- 날짜까지 한 번에 ---------- */
-      const cuts = (d, wipe) => cur.dead(d) || (iso(d) <= pick && loses(d, cur.base, pick, wipe));
+      const erasing = () => eraser === iso(cur.base) && !!special(cur.base); // 오늘도 지울 수 있는 특별한 날인지
+      const cuts = (d, wipe) => cur.dead(d) || (iso(d) <= pick && loses(d, cur.base, pick, wipe, erasing() ? iso(cur.base) : ''));
       const landing = (d, wipe) => { while (cuts(d, wipe)) d = add(d, 1); return d; }; // d부터 봐서 처음으로 남는 날
 
       function askSweep() { // 사이에 특별한 날이 있으면 그날도 지울지 먼저 물어봄
         if (busy || running || p) return;
         if (refresh()) return; // 켜둔 사이에 날이 바뀌었으면 화면부터 맞춤
-        const inside = Object.keys(SPECIAL).filter(k => k > iso(cur.base) && k < pick && !cur.dead(parse(k))).sort();
+        const inside = Object.keys(SPECIAL).filter(k => (erasing() ? k >= iso(cur.base) : k > iso(cur.base)) && k < pick && !cur.dead(parse(k))).sort();
         if (!inside.length) return sweep(true);
         const days = [...new Set(inside.map(k => SPECIAL[k].day))], label = days.length === 1 ? days[0] : '특별한 날';
-        const first = wipe => md(landing(add(cur.base, 1), wipe));
+        const first = wipe => md(landing(erasing() ? cur.base : add(cur.base, 1), wipe));
         $('bothTitle').textContent = `${label}도 지울까?`;
         $('bothDays').textContent = `${inside.map((k, i) => i && k.slice(0, 7) === inside[i - 1].slice(0, 7) ? `${Number(k.slice(8))}일` : md(parse(k))).join(', ')}이 껴 있어`;
         $('wipeAll').innerHTML = `전부 지우기<small>바로 ${first(true)}로 가기</small>`;
@@ -1664,12 +1678,13 @@
           busy = sweeping = false;
           goal = pick;
           all = wipe;
+          wiped = wipe && erasing() ? iso(cur.base) : '';
           gone.delete('until');
           gone.add('until');
           navigator.vibrate?.([40, 50, 90]);
           render(true);
           undo.focus({ preventScroll: true });
-          if (cur.today) blurt($('line').textContent, `${sweptText()}. 오늘은 그대로야`, 5000);
+          if (isToday()) blurt($('line').textContent, `${sweptText()}. 오늘은 그대로야`, 5000);
           printBill();
         };
         if (calm.matches) return finale();
@@ -1722,7 +1737,7 @@
           else if (sp) left[sp.day] = (left[sp.day] || 0) + 1;
         }
         const row = (k, v, c = '') => `<div class="${c}"><dt>${k}</dt><dd>${v}</dd></div>`;
-        const next = cur.today ? cur.next : cur.shown, t = now(), two = n => String(n).padStart(2, '0');
+        const next = isToday() ? cur.next : cur.shown, t = now(), two = n => String(n).padStart(2, '0');
         $('billTime').textContent = `${t.getFullYear()}.${two(t.getMonth() + 1)}.${two(t.getDate())} ${two(t.getHours())}:${two(t.getMinutes())} · 희수 전용`;
         $('billRows').innerHTML = `<dl>${[1, 2, 3, 4, 5, 6, 0].filter(w => count[w]).map(w => row(DAYS[w], `${count[w]}개`)).join('')}</dl>
           <dl>${row('합계', `${cur.total}일 삭제`, 'sum')}</dl>
@@ -1797,6 +1812,14 @@
         render(true);
         hold.focus({ preventScroll: true });
         if (!calm.matches && !cur.today && was !== iso(cur.shown)) topEl.animate([{ transform: 'translateY(100%)' }, { transform: 'none' }], { duration: 480, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
+      });
+
+      mode.addEventListener('click', () => { // 만나는 날에 연장기와 삭제기를 서로 바꿈
+        if (busy || running || p || refresh()) return;
+        eraser = cur.today ? iso(cur.base) : '';
+        taps = 0;
+        render();
+        hop();
       });
 
       /* ---------- 누르기 ---------- */
