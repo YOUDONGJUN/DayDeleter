@@ -74,6 +74,8 @@
       flex-direction: column;
       align-items: center;
       overflow: clip;
+      isolation: isolate;
+      /* 눈송이가 글자 뒤로 가게 */
     }
 
     /* ---------- 요일 줄 ---------- */
@@ -610,6 +612,101 @@
       height: 100%;
     }
 
+    /* ---------- 눈 ---------- */
+    .flakes {
+      position: absolute;
+      z-index: -1;
+      inset: 0;
+      overflow: hidden;
+      pointer-events: none;
+    }
+
+    .flakes i {
+      /* 화면 높이만 한 투명 기둥이 내려오고, 그 꼭대기에 눈송이가 달려 있음 */
+      position: absolute;
+      top: 0;
+      height: 100%;
+      animation: snow linear infinite;
+    }
+
+    .flakes i::before {
+      content: "";
+      position: absolute;
+      width: var(--size);
+      height: var(--size);
+      border-radius: 50%;
+      background: #fff;
+    }
+
+    @keyframes snow {
+      from {
+        transform: translate(0, -2%);
+      }
+
+      to {
+        transform: translate(var(--drift), 100%);
+      }
+    }
+
+    .yard {
+      /* 바닥 선. 눈과 눈덩이 위치는 전부 여기서부터 잼 */
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: env(safe-area-inset-bottom);
+      height: 0;
+      cursor: grab;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .yard[hidden] {
+      display: none;
+    }
+
+    .yard.busy {
+      cursor: grabbing;
+    }
+
+    #ground {
+      position: absolute;
+      z-index: 1;
+      left: 0;
+      bottom: 0;
+      width: 100%;
+      height: 48px;
+      touch-action: none;
+    }
+
+    .ball {
+      position: absolute;
+      z-index: 1;
+      left: 0;
+      top: 0;
+      overflow: visible;
+      transform-origin: 50% 100%;
+      touch-action: none;
+    }
+
+    .ball.up {
+      /* 손에 들고 있는 동안은 맨 앞 */
+      z-index: 5;
+    }
+
+    .ball.dressed .grain {
+      display: none;
+    }
+
+    .snow-bit {
+      position: absolute;
+      z-index: 5;
+      border-radius: 50%;
+      background: #eef2ff;
+      pointer-events: none;
+    }
+
     /* ---------- 날짜까지 한 번에 / 되돌리기 ---------- */
     .after {
       position: relative;
@@ -1049,6 +1146,13 @@
       }
     }
 
+    @media (max-width: 350px) {
+      .snowy .after {
+        /* 옆자리가 좁아서 눈사람을 버튼 아래에 세움 */
+        margin-bottom: 76px;
+      }
+    }
+
     @media (hover: hover) and (pointer: fine) {
       :not(.sure)>.rig .hold:not(.down):hover {
         background: #ffe27d;
@@ -1079,6 +1183,10 @@
       .undo {
         transition: none;
       }
+
+      .flakes {
+        display: none;
+      }
     }
   </style>
 </head>
@@ -1106,7 +1214,7 @@
         <div class="mouth"></div>
         <div class="shell">
           <div class="panel">
-            <div class="name"><b id="machine">하루 삭제기</b>희수 전용 <small>v1.1.3</small></div>
+            <div class="name"><b id="machine">하루 삭제기</b>희수 전용 <small>v1.2.0</small></div>
             <div class="pax" id="pax" aria-hidden="true"></div>
             <div class="clock"><small id="clockName"></small><span id="clock">24:00:00</span></div>
           </div>
@@ -1124,6 +1232,18 @@
       </div>
       <button class="undo" id="undo" type="button" aria-label="오늘로 되돌리기" hidden></button>
       <button class="undo mode" id="mode" type="button" hidden></button>
+    </div>
+
+    <div class="flakes" id="flakes" aria-hidden="true"></div>
+    <div class="yard" id="yard" aria-hidden="true" hidden>
+      <svg width="0" height="0" style="position:absolute">
+        <radialGradient id="shade" cx=".36" cy=".3" r=".78">
+          <stop offset="0" stop-color="#fff" stop-opacity=".75" />
+          <stop offset=".5" stop-color="#dfe7ff" stop-opacity=".15" />
+          <stop offset="1" stop-color="#8f9dd6" stop-opacity=".55" />
+        </radialGradient>
+      </svg>
+      <canvas id="ground"></canvas>
     </div>
   </main>
 
@@ -1212,6 +1332,16 @@
         ['그만 눌러', '꾹 누르라니까'],
         ['나 삐졌어', '꾹 눌러주면 풀릴지도 몰라']
       ];
+      const SNOW = { // 눈 놀이
+        ground: ['눈 쌓였다!!', '바닥 눈을 옆으로 끌어서 굴려봐'],
+        ball: ['눈덩이야', '옆으로 굴리면 더 커져'],
+        one: ['눈덩이 하나!!', '하나 더 굴려서 위에 올려줘'],
+        two: ['눈사람이다!!', '눈덩이 하나 더 올려볼래?'],
+        three: ['눈사람 완성!!', '팍스 닮았지?'],
+        pair: ['눈사람이 둘이야!!', '이제 안 심심하겠다'],
+        fall: ['와르르…', '너무 높이 쌓았어. 다시 굴려줘'],
+        hi: [['안녕!!', '난 희수 눈사람이야'], ['간지러워', '너무 만지면 녹아'], ['안 추워', '눈사람이잖아']] // 눈사람을 톡 누르면 차례로
+      };
       const SOLAR = { '1-1': '새해 첫날', '3-1': '삼일절', '5-1': '노동절', '5-5': '어린이날', '6-6': '현충일', '7-17': '제헌절', '8-15': '광복절', '10-3': '개천절', '10-9': '한글날', '12-25': '크리스마스' };
       const LUNAR = { '1-1': '설날', '1-2': '설날 연휴', '4-8': '부처님오신날', '8-14': '추석 연휴', '8-15': '추석', '8-16': '추석 연휴' };
       const NO_SUB = ['새해 첫날', '현충일']; // 주말과 겹쳐도 대체공휴일이 없는 날
@@ -1822,6 +1952,344 @@
         hop();
       });
 
+      /* ---------- 눈 놀이: 바닥 눈을 굴려서 눈사람 만들기 ---------- */
+      const yard = $('yard'), ground = $('ground');
+      const CELL = 4;      // 바닥 눈을 4px 칸으로 나눠서 칸마다 깊이를 기억함
+      const SINK = 0.35;   // 눈덩이가 눈에 파묻히는 정도
+      const SCOOP = 0.45;  // 바닥 눈이 눈덩이로 뭉쳐지는 비율
+      let wide = 0, big = 0;   // 마당 너비, 눈덩이 최대 반지름
+      let snow = [];           // 칸마다 눈 깊이
+      let stacks = [];         // 바닥에 놓인 눈덩이와 눈사람. balls는 아래부터 위로
+      let hand = null;         // 지금 잡고 있는 것
+      let flowing = 0, flowAt = 0, paintAt = 0, hello = 0, told = false, played = false;
+
+      const clampTo = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+      const level = i => 13 + 3 * Math.sin(i * CELL / 47 + 0.7) + 1.6 * Math.sin(i * CELL / 19); // 다 쌓였을 때 깊이
+      const depth = x => snow[clampTo(Math.round(x / CELL), 0, snow.length - 1)];
+      const chat = ([line, sub], ms = 3200) => { if (!running && !busy && !p && !sure) blurt(line, sub, ms); }; // 지우는 중이거나 되묻는 중에는 조용히
+
+      function startSnow() {
+        if (![11, 0, 1].includes(now().getMonth())) return; // 12월부터 2월까지만
+        app.classList.add('snowy');
+        yard.hidden = false;
+        $('flakes').innerHTML = Array.from({ length: 26 }, () => {
+          const size = 1.6 + Math.random() * 2.6, s = 9 + Math.random() * 9;
+          return `<i style="left:${Math.random() * 100}%;--size:${size}px;--drift:${Math.random() * 50 - 25}px;opacity:${0.35 + size / 9};animation-duration:${s}s;animation-delay:${-Math.random() * s}s"></i>`;
+        }).join('');
+        layYard();
+        const b = makeBall(wide * 0.16, big * 0.55); // 굴려보라고 하나 놔둠
+        b.old = true;
+        stacks.push({ x: b.x, goal: b.x, side: '', balls: [b] });
+        addEventListener('resize', layYard);
+        wake();
+      }
+
+      function layYard() {
+        wide = app.clientWidth;
+        big = clampTo((wide - 290) / 4, 14, 30); // 구석에 섰을 때 버튼을 거의 안 가리는 크기
+        snow = Array.from({ length: Math.ceil(wide / CELL) + 1 }, (_, i) => snow[i] ?? level(i));
+        const dpr = Math.min(devicePixelRatio || 1, 2);
+        ground.width = Math.round(wide * dpr);
+        ground.height = Math.round(ground.clientHeight * dpr);
+        for (const s of stacks) s.goal = clampTo(s.goal, 0, wide);
+        settle();
+        paintSnow();
+        wake();
+      }
+      function paintSnow() {
+        const g = ground.getContext('2d'), k = ground.width / wide, h = ground.height / k;
+        const soft = i => { let sum = 0; for (let j = -2; j <= 2; j++) sum += snow[clampTo(i + j, 0, snow.length - 1)]; return h - sum / 5; };
+        g.setTransform(k, 0, 0, k, 0, 0);
+        g.clearRect(0, 0, wide, h);
+        const top = () => { g.beginPath(); g.moveTo(0, soft(0)); for (let i = 1; i < snow.length; i++) g.lineTo(i * CELL, soft(i)); };
+        top();
+        g.lineTo(wide + CELL, h);
+        g.lineTo(0, h);
+        g.fillStyle = '#d9e2ff';
+        g.fill();
+        top();
+        g.strokeStyle = '#fff';
+        g.lineWidth = 2.5;
+        g.lineJoin = 'round';
+        g.stroke();
+      }
+
+      /* 눈덩이: x는 왼쪽에서, y는 바닥에서 잰 가운데 높이 */
+      function makeBall(x, r) {
+        const el = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        el.setAttribute('class', 'ball');
+        el.setAttribute('viewBox', '-50 -50 100 100');
+        el.innerHTML = `<g class="back"></g><g class="roll"><path fill="#eef2ff" d="M0-50C20-50 35-43 43-28S51 6 46 21 25 48 6 49-29 46-41 32-51 2-47-17-23-50 0-50z"/>
+          <path class="grain" fill="none" stroke="#c3cdf2" stroke-width="4" stroke-linecap="round" d="M-27-22q12-14 28-12M10 26q14-3 19-15M-30 14q4 11 13 15"/><g class="bits"></g></g><circle r="49" fill="url(#shade)"/><g class="front"></g>`;
+        yard.append(el);
+        const b = { el, x, y: depth(x) * SINK + r, r, want: r, full: Math.PI * r * r, turn: Math.random() * 360, fall: 0, hit: 0, bump: 0, bits: 0, old: false };
+        drawBall(b);
+        return b;
+      }
+      function drawBall(b, t = 0) {
+        const since = t - b.hit, squash = b.bump && since < 420 ? b.bump * Math.exp(-since / 110) * Math.cos(since / 45) : 0;
+        if (!squash) b.bump = 0;
+        b.el.style.width = b.el.style.height = `${2 * b.r}px`;
+        b.el.style.transform = `translate(${b.x - b.r}px, ${-b.y - b.r}px) scale(${1 + squash}, ${1 - squash})`;
+        b.el.querySelector('.roll').setAttribute('transform', `rotate(${b.turn % 360})`);
+      }
+      function dress(s) { // 두 개부터 눈사람: 맨 위가 얼굴, 그 아래가 몸
+        const n = s.balls.length, dir = s.goal > wide / 2 ? 1 : -1; // 가운데 쪽을 봄
+        s.balls.forEach((b, i) => {
+          const face = n > 1 && i === n - 1, body = n > 1 && i === n - 2, scarf = face && n > 2;
+          yard.append(b.el); // 위에 있는 게 앞으로
+          b.el.classList.toggle('dressed', face || body);
+          b.el.querySelector('.back').innerHTML = face
+            ? [-1, 1].map(k => `<g transform="scale(${k} 1)"><path fill="#eef2ff" stroke="#eef2ff" stroke-width="8" stroke-linejoin="round" d="M12-40 38-66 43-20z"/><path fill="#f7b9c9" d="M24-45 36-56 38-34z"/></g>`).join('')
+            : body ? [-1, 1].map(k => `<path transform="scale(${k} 1)" fill="none" stroke="#9a6a4a" stroke-width="5" stroke-linecap="round" d="${k === dir ? 'M38-18 54-60M48-44 60-52M48-44 41-58' : 'M40-8 76-34M60-23 66-40M60-23 78-20'}"/>`).join('') : '';
+          b.el.querySelector('.front').innerHTML = face
+            ? `<g transform="scale(${dir} 1)"><path fill="none" stroke="#1b2350" stroke-width="4.5" stroke-linecap="round" d="M-26-17-15-14M24-17 13-14"/><circle cx="-18" cy="-3" r="5" fill="#1b2350"/><circle cx="16" cy="-3" r="5" fill="#1b2350"/>
+              <circle cx="-30" cy="9" r="5" fill="#ff9dbb" opacity=".7"/><circle cx="29" cy="9" r="5" fill="#ff9dbb" opacity=".7"/><path fill="#ff8a3c" d="M-1 3-34 13-1 13z"/><path fill="none" stroke="#1b2350" stroke-width="3.5" stroke-linecap="round" d="M-6 21q8 7 16 0"/></g>
+              ${scarf ? '<path fill="none" stroke="#d94b3a" stroke-width="17" stroke-linecap="round" d="M20 46 27 82"/><path fill="none" stroke="#ff6a55" stroke-width="17" stroke-linecap="round" d="M-38 40Q0 60 38 40"/>' : ''}`
+            : n > 1 && (body || i) ? '<circle cy="-6" r="4.5" fill="#1b2350"/><circle cy="15" r="4.5" fill="#1b2350"/>' : '';
+        });
+      }
+
+      function puff(x, y, n) { // 눈가루
+        if (calm.matches) return;
+        for (let i = 0; i < n; i++) {
+          const el = document.createElement('i'), size = 2 + Math.random() * 4, dx = (Math.random() - .5) * (30 + n * 4), up = 8 + Math.random() * (14 + n);
+          el.className = 'snow-bit';
+          el.style.cssText = `width:${size}px;height:${size}px;left:${x}px;top:${-y}px`;
+          yard.append(el);
+          el.animate([
+            { transform: 'none', opacity: 1, easing: 'ease-out' },
+            { transform: `translate(${dx * .6}px, ${-up}px)`, opacity: 1, offset: 0.4, easing: 'ease-in' },
+            { transform: `translate(${dx}px, ${y}px)`, opacity: 0 }
+          ], { duration: 420 + Math.random() * 300 }).onfinish = () => el.remove();
+        }
+      }
+
+      /* 움직임. 할 일이 없으면 멈춤 */
+      const wake = () => { if (!flowing) { flowAt = performance.now(); flowing = requestAnimationFrame(flow); } };
+      function flow(t) {
+        const dt = clampTo(t - flowAt, 0, 50);
+        flowAt = t;
+        let busyNow = !!hand;
+        if (hand?.ball) carry(dt);
+        for (const s of [...stacks]) if (moveStack(s, dt, t)) busyNow = true;
+        for (let i = 0; i < snow.length; i++) { // 파인 곳은 다시 쌓이고 눈더미는 천천히 꺼짐
+          const gap = level(i) - snow[i];
+          if (Math.abs(gap) < 0.05) continue;
+          snow[i] += gap > 0 ? Math.min(gap, dt * 0.002) : Math.max(gap, Math.min(gap / 15000, -0.0004) * dt);
+          busyNow = true;
+        }
+        if (busyNow && t - paintAt > (hand ? 0 : 60)) { paintAt = t; paintSnow(); }
+        flowing = busyNow ? requestAnimationFrame(flow) : 0;
+        if (!busyNow) paintSnow();
+      }
+
+      const raised = b => hand.lift ? hand.y > 2 * b.r + 8 : hand.y > Math.max(46, 2 * b.r + 18); // 땅에서 들어 올렸는지
+      function carry(dt) { // 손을 따라 구르거나, 높이 들면 떠오름
+        const b = hand.ball, k = 1 - Math.exp(-dt / 55), from = b.x;
+        hand.lift = raised(b);
+        b.x += (clampTo(hand.x, b.r, wide - b.r) - b.x) * k;
+        const y = hand.lift ? hand.y + (hand.touch ? b.r + 12 : 0) : depth(b.x) * SINK + b.r; // 손가락에 안 가리게 조금 위로
+        b.y += (y - b.y) * (hand.lift ? k : 1 - Math.exp(-dt / 30));
+        b.turn += (b.x - from) / b.r * 57.3 * (hand.lift ? 0.3 : 1);
+        if (!hand.lift && b.y < 2 * b.r + 20) roll(b, from);
+        drawBall(b);
+      }
+      function roll(b, from) {
+        const a = Math.floor((Math.min(from, b.x) - 3) / CELL), z = Math.ceil((Math.max(from, b.x) + 3) / CELL);
+        if (b.r < big) {
+          for (let i = Math.max(0, a); i <= Math.min(z, snow.length - 1); i++) {
+            const left = Math.min(snow[i], 2);
+            b.full += (snow[i] - left) * CELL * SCOOP;
+            snow[i] = left;
+          }
+          b.r = b.want = Math.min(big, Math.sqrt(b.full / Math.PI));
+          b.full = Math.PI * b.r * b.r;
+        }
+        if (Math.abs(b.x - from) < 0.3) return;
+        const o = yard.getBoundingClientRect(); // 바닥의 종잇조각과 하트도 같이 붙음
+        const near = [...$('shreds').querySelectorAll('[data-pile]')].filter(el => {
+          const q = el.getBoundingClientRect();
+          return Math.abs(q.left + q.width / 2 - o.left - b.x) < b.r + 5 && o.top - q.top - q.height / 2 < 2 * b.r + 24;
+        });
+        for (const el of near) {
+          el.remove();
+          if (b.bits++ > 8) continue;
+          const paper = el.querySelector('.meet') ? '#ffe3ec' : el.querySelector('.wait') ? '#fff3c4' : '#fff';
+          const deg = Math.random() * 360, out = 14 + Math.random() * 24;
+          b.el.querySelector('.bits').insertAdjacentHTML('beforeend', `<g transform="rotate(${deg}) translate(0 ${-out}) rotate(${Math.random() * 70 - 35})">${el.classList.contains('heart-bit')
+            ? '<path fill="#ff7fa6" d="M0 13C-11 5-15 0-15-6A8 8 0 0 1 0-9 8 8 0 0 1 15-6C15 0 11 5 0 13z"/>'
+            : `<path fill="${paper}" stroke="#8f9dd6" stroke-width="2" d="M-20-5h40V5h-40z"/><path stroke="#1b2350" stroke-width="3" d="M-12 0h7M0 0h10"/>`}</g>`);
+        }
+      }
+
+      function moveStack(s, dt, t) {
+        const quick = calm.matches, ease = ms => quick ? 1 : 1 - Math.exp(-dt / ms);
+        s.x += (s.goal - s.x) * ease(170);
+        if (Math.abs(s.goal - s.x) < 0.2) s.x = s.goal;
+        let moving = s.x !== s.goal, y = depth(s.x) * SINK, landed = null;
+        s.balls.forEach((b, i) => {
+          if (b.r !== b.want) { b.r += clampTo(b.want - b.r, quick ? -99 : dt * -0.03, quick ? 99 : dt * 0.03); moving = true; }
+          y += i ? (s.balls[i - 1].want + b.want) * 0.82 : b.want;
+          if (b.y > y + 0.5 && !quick) { // 떨어지는 중
+            b.fall += dt * 0.0026;
+            b.y -= b.fall * dt;
+            moving = true;
+          }
+          if (b.y <= y + 0.5 || quick) {
+            if (b.fall > 0.12) { b.hit = t; b.bump = Math.min(0.22, b.fall * 0.25); puff(b.x, Math.max(2, b.y - b.r), 6); }
+            b.fall = 0;
+            b.y = quick || Math.abs(y - b.y) < 0.2 ? y : b.y + (y - b.y) * ease(90);
+            if (b.fresh) { b.fresh = false; b.old = true; b.el.classList.remove('up'); landed = b; }
+          }
+          const before = b.x;
+          b.x += (s.x - b.x) * ease(40 + 45 * i); // 위로 갈수록 살짝 늦게 따라와서 휘청거림
+          if (Math.abs(s.x - b.x) < 0.2) b.x = s.x;
+          else moving = true;
+          if (!i) b.turn += (b.x - before) / b.r * 57.3;
+          if (b.bump) moving = true;
+          drawBall(b, t);
+        });
+        if (landed) arrive(s, landed);
+        return moving || !!landed;
+      }
+
+      function arrive(s, b) { // 놓은 눈덩이가 자리를 잡은 순간
+        const n = s.balls.length;
+        navigator.vibrate?.(n > 1 ? [15, 40, 25] : 12);
+        if (n > 3) return tumble(s);
+        settle();
+        dress(s);
+        if (n === 1 && b.tapped) chat(SNOW.ball);
+        else if (n === 1) { if (!told) chat(SNOW.one); told = true; }
+        else if (n === 2) chat(SNOW.two);
+        else chat(stacks.filter(o => o.balls.length === 3).length > 1 ? SNOW.pair : SNOW.three, 5000);
+      }
+      function tumble(s) { // 네 개는 못 버팀. 무너져서 눈더미가 됨
+        if (hand?.on === s) hand = null; // 무너지는 걸 붙잡고 있었으면 놓침
+        stacks = stacks.filter(o => o !== s);
+        for (const b of s.balls) { puff(b.x, b.y, 9); b.el.remove(); }
+        for (let i = 0; i < snow.length; i++) snow[i] = Math.min(42, snow[i] + 32 * Math.exp(-(((i * CELL - s.x) / 40) ** 2)));
+        chat(SNOW.fall, 4000);
+      }
+
+      function settle() { // 눈사람은 버튼을 안 가리게 구석으로, 남은 눈덩이는 안 겹치게
+        const room = s => s.balls[0].want + 6;
+        for (const s of stacks) if (s.balls.length < 2) s.side = '';
+        for (const s of stacks) {
+          if (s.balls.length < 2) continue;
+          if (!s.side) {
+            const free = ['left', 'right'].filter(k => !stacks.some(o => o.side === k));
+            s.side = free.length === 2 ? (s.goal < wide / 2 ? 'left' : 'right') : free[0] || 'middle';
+          }
+          s.goal = s.side === 'left' ? room(s) : s.side === 'right' ? wide - room(s) : clampTo(s.goal, wide * 0.3, wide * 0.7);
+        }
+        for (const s of stacks) {
+          if (s.balls.length > 1) continue;
+          const r = s.balls[0].want;
+          const fits = x => x >= r + 3 && x <= wide - r - 3 && stacks.every(o => o === s || Math.abs(o.goal - x) >= o.balls[0].want + r);
+          s.goal = clampTo(s.goal, r + 3, wide - r - 3);
+          for (let d = 0; d < wide; d += 4) {
+            const x = [s.goal - d, s.goal + d].find(fits);
+            if (x !== undefined) { s.goal = x; break; }
+          }
+        }
+      }
+
+      /* 손 */
+      const spot = e => { const o = yard.getBoundingClientRect(); return [e.clientX - o.left, o.top - e.clientY]; };
+      const grab = b => { // 지금 크기부터 다시 굴림
+        hand.ball = b;
+        b.want = b.r;
+        b.full = Math.PI * b.r * b.r;
+        b.fresh = false;
+        b.fall = 0;
+        b.el.classList.add('up');
+      };
+      yard.addEventListener('pointerdown', e => {
+        if (e.button || !e.isPrimary || hand) return;
+        const [x, y] = spot(e);
+        const on = stacks.findLast(s => s.balls.some(b => Math.hypot(b.x - x, b.y - y) < Math.max(b.r + 6, s.balls.length < 2 ? 24 : 0)));
+        if (!on && y > 44) return;
+        e.preventDefault();
+        yard.setPointerCapture(e.pointerId);
+        yard.classList.add('busy');
+        played = true;
+        hand = { x, y, fromX: x, fromY: y, touch: e.pointerType !== 'mouse', lift: false, moved: false, on, ball: null };
+        if (!on) grab(makeBall(clampTo(x, 4, wide - 4), 4));
+        else if (on.balls.length === 1) {
+          stacks = stacks.filter(s => s !== on);
+          grab(on.balls[0]);
+        }
+        wake();
+      });
+      yard.addEventListener('pointermove', e => {
+        if (!hand || !e.isPrimary) return;
+        [hand.x, hand.y] = spot(e);
+        if (Math.hypot(hand.x - hand.fromX, hand.y - hand.fromY) > 9) hand.moved = true;
+        if (hand.moved && !hand.ball) { // 눈사람은 끌면 맨 위 눈덩이만 떨어짐
+          grab(hand.on.balls.pop());
+          settle();
+          dress(hand.on);
+          dress({ goal: 0, balls: [hand.ball] });
+        }
+      });
+      for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) yard.addEventListener(type, () => letGo());
+
+      function letGo() {
+        yard.classList.remove('busy');
+        if (!hand) return;
+        const { ball: b, moved, on } = hand;
+        const lift = b && raised(b), x = b && clampTo(moved ? hand.x : b.x, b.r, wide - b.r); // 휙 던져도 손을 뗀 자리로 감
+        hand = null;
+        wake();
+        if (!b) { // 눈사람을 톡
+          const t = performance.now();
+          for (const o of on.balls) { o.hit = t; o.bump = 0.14; }
+          return chat(SNOW.hi[hello++ % SNOW.hi.length]);
+        }
+        if (!b.old && b.r < big * 0.4) { // 너무 작으면 부서짐
+          puff(b.x, b.y, 5);
+          b.el.remove();
+          if (!moved) chat(SNOW.ground);
+          return;
+        }
+        // 들어서 눈덩이 위에 놓거나, 굴려서 눈덩이에 바짝 붙이면 올라감
+        const to = stacks.filter(s => {
+          const top = s.balls.at(-1), dx = Math.abs(x - s.x);
+          return lift ? dx < (b.r + top.r) * 0.95 : moved && s.balls.length < 3 && dx < (b.r + s.balls[0].r) * 0.5;
+        }).sort((m, n) => Math.abs(x - m.x) - Math.abs(x - n.x))[0];
+        b.fresh = true;
+        b.tapped = !moved;
+        if (to) {
+          const top = to.balls.at(-1);
+          if (to.balls.length === 1) top.want = Math.max(top.want, b.r, big * 0.8); // 몸통이 너무 작으면 얼굴이 안 보임
+          b.want = clampTo(b.r, top.want * 0.7, top.want * 0.84); // 위로 갈수록 작게
+          b.full = Math.PI * b.want * b.want;
+          b.y = Math.max(b.y, top.y + (top.r + b.r) * 0.82 + 6);
+          to.balls.push(b);
+          return;
+        }
+        stacks.push({ x: b.x, goal: x, side: '', balls: [b] });
+        if (stacks.length > 8) { // 너무 많으면 오래된 눈덩이부터 부서짐
+          const old = stacks.find(s => s.balls.length === 1);
+          stacks = stacks.filter(s => s !== old);
+          puff(old.x, old.balls[0].y, 6);
+          old.balls[0].el.remove();
+        }
+      }
+
+      /* ---------- 새 버전 ---------- */
+      // 브라우저가 10분까지 예전 화면을 보여줄 수 있어서, 더 새것이 올라와 있고 아직 아무것도 안 했으면 새로고침
+      const untouched = () => !cur.latest && !eraser && !Object.keys(more).length && !played && !running && !busy && !p && !document.querySelector('dialog[open]');
+      async function update() {
+        if (!location.protocol.startsWith('http') || !untouched()) return;
+        try {
+          const r = await fetch(location.href, { method: 'HEAD', cache: 'no-store' });
+          if (r.ok && Date.parse(r.headers.get('last-modified')) > Date.parse(document.lastModified) && untouched()) location.reload();
+        } catch { }
+      }
+
       /* ---------- 누르기 ---------- */
       hold.addEventListener('pointerdown', e => {
         if (e.button || !e.isPrimary) return;
@@ -1850,11 +2318,16 @@
       setInterval(() => { if (!refresh() && !running && !busy) clock(); }, 1000);
       addEventListener('pageshow', e => { if (e.persisted) location.reload(); }); // 뒤로 가기로 돌아와도 오늘부터
       document.addEventListener('visibilitychange', () => {
-        if (document.hidden) stop();
-        else if (!refresh() && !running && !busy && !p) render(); // 자고 일어나서 다시 열었을 때
+        if (document.hidden) { stop(); letGo(); }
+        else {
+          if (!refresh() && !running && !busy && !p) render(); // 자고 일어나서 다시 열었을 때
+          update();
+        }
       });
 
       render();
+      startSnow();
+      if (performance.getEntriesByType('navigation')[0]?.type !== 'reload') update(); // 방금 새로고침했으면 또 안 함
     })();
   </script>
 </body>
